@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GTNH 私货模组更新器</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo">GT</div>
+      <div>
+        <h1>GTNH 私货模组更新器</h1>
+        <div class="brand-sub">
+          <span id="gtnhRootLabel">加载中...</span>
+          <span class="dot">•</span>
+          <span id="targetVersionBadge" class="pill pill-accent">GTNH 2.9.0</span>
+          <span id="tokenBadge" class="pill pill-muted">未配置 Token</span>
+          <span id="aiBadge" class="pill pill-muted">AI 未配置</span>
+        </div>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button class="btn btn-primary" id="btnCheckAll">检查全部更新</button>
+      <button class="btn btn-success" id="btnBatchUpdate" disabled>批量更新 (<span id="selectedCount">0</span>)</button>
+      <button class="btn btn-ai" id="btnBatchAI" disabled>AI 分析选中</button>
+      <button class="btn btn-danger" id="btnBatchUninstall" disabled>卸载选中</button>
+      <button class="btn btn-secondary" id="btnSyncModal">同步到游戏目录</button>
+      <button class="btn btn-secondary" id="btnSettings">设置</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Stats Cards -->
+    <section class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">追踪项目</div>
+        <div class="stat-value" id="statTotal">0</div>
+        <div class="stat-hint" id="statLocalCounts">mods: 0</div>
+      </div>
+      <div class="stat-card stat-highlight-warn">
+        <div class="stat-label">可更新</div>
+        <div class="stat-value" id="statUpdates">0</div>
+        <div class="stat-hint" id="statLastChecked">尚未检查</div>
+      </div>
+      <div class="stat-card stat-highlight-info">
+        <div class="stat-label">等适配监控</div>
+        <div class="stat-value" id="statWaiting">0</div>
+        <div class="stat-hint">支持 AI 结合提交记录评估</div>
+      </div>
+      <div class="stat-card stat-highlight-danger">
+        <div class="stat-label">重复文件告警</div>
+        <div class="stat-value" id="statDuplicates">0</div>
+        <div class="stat-hint">同模组多版本残留</div>
+      </div>
+    </section>
+
+    <!-- Duplicate Warning Banner -->
+    <section id="duplicateBanner" class="alert-banner hidden">
+      <div class="alert-header">
+        <div>
+          <strong>⚠️ 检测到同模组存在多个本地版本文件</strong>
+          <span class="muted">（清理时会自动移入 <code>_backup/</code>，不会直接删除）</span>
+        </div>
+        <button class="btn btn-danger btn-sm" id="btnCleanAllDups">一键清理全部旧版到备份</button>
+      </div>
+      <div id="duplicateList" class="dup-list"></div>
+    </section>
+
+    <!-- Toolbar & Tabs -->
+    <section class="toolbar">
+      <div class="tabs" id="filterTabs">
+        <button class="tab active" data-filter="all">全部</button>
+        <button class="tab" data-filter="updates">有更新</button>
+        <button class="tab" data-filter="installed">已安装</button>
+        <button class="tab" data-filter="waiting">等适配</button>
+        <button class="tab" data-filter="considering">考虑中</button>
+        <button class="tab" data-filter="packs">资源包/光影</button>
+        <button class="tab" data-filter="patches">配置补丁 (.cfg)</button>
+        <button class="tab" data-filter="unmatched">未匹配本地文件</button>
+        <button class="tab" data-filter="backups">备份管理</button>
+      </div>
+      <div class="toolbar-right">
+        <input type="text" id="searchInput" class="search-input" placeholder="搜索模组名 / 仓库 / 文件名..." />
+        <button class="btn btn-ghost btn-sm" id="btnAddProject">+ 添加项目</button>
+        <button class="btn btn-ghost btn-sm" id="btnImportDoc">导入 mods说明.md</button>
+        <button class="btn btn-ghost btn-sm" id="btnWritebackDoc">回写 mods说明.md</button>
+      </div>
+    </section>
+
+    <!-- Main Projects Table -->
+    <section id="projectsSection" class="panel">
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th style="width: 36px;"><input type="checkbox" id="checkAllBox" title="全选当前列表" /></th>
+              <th style="min-width: 220px;">项目 / 仓库</th>
+              <th style="min-width: 210px;">本地文件与版本</th>
+              <th style="min-width: 170px;">最新 Release</th>
+              <th style="min-width: 220px;">GTNH 适配状态</th>
+              <th style="width: 210px; text-align: right;">操作</th>
+            </tr>
+          </thead>
+          <tbody id="projectTableBody">
+            <tr><td colspan="6" class="empty-cell">加载中...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Unmatched Local Files Section -->
+    <section id="unmatchedSection" class="panel hidden">
+      <div class="panel-head">
+        <h3>未绑定到追踪项目的本地文件</h3>
+        <span class="muted">这些文件存在于本地目录中，但尚未关联到任何项目。你可以点击「绑定/添加」来追踪它们。</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>目录</th>
+              <th>文件名</th>
+              <th>识别版本</th>
+              <th>ModID (jar)</th>
+              <th>修改时间</th>
+              <th style="text-align: right;">操作</th>
+            </tr>
+          </thead>
+          <tbody id="unmatchedTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Config Patches Section -->
+    <section id="patchesSection" class="panel hidden">
+      <div class="panel-head" style="flex-wrap:wrap;gap:10px;">
+        <div>
+          <h3>Forge .cfg 精准配置补丁</h3>
+          <span class="muted">仅修改指定键值对，保留官方新版配置其余内容；应用前支持 Diff 预览与自动备份</span>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-ghost btn-sm" id="btnAddPatch">+ 新增补丁</button>
+          <button class="btn btn-primary btn-sm" id="btnPreviewPatches">预览 Diff</button>
+          <button class="btn btn-success btn-sm" id="btnApplyPatches">应用补丁到游戏目录</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th style="width:52px;">启用</th>
+              <th>补丁名称</th>
+              <th>目标配置文件</th>
+              <th>配置段 (Section)</th>
+              <th>键 = 目标值</th>
+              <th style="text-align:right;width:130px;">操作</th>
+            </tr>
+          </thead>
+          <tbody id="patchesTableBody"></tbody>
+        </table>
+      </div>
+      <div id="patchesDiffBox" class="diff-container hidden"></div>
+    </section>
+
+    <!-- Backups Section -->
+    <section id="backupsSection" class="panel hidden">
+      <div class="panel-head">
+        <h3>本地备份记录 (_backup/)</h3>
+        <button class="btn btn-ghost btn-sm" id="btnRefreshBackups">刷新备份</button>
+      </div>
+      <div id="backupsList" class="backups-list"></div>
+    </section>
+  </main>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <!-- Modal: Release Detail & Download -->
+  <div id="releaseModal" class="modal hidden">
+    <div class="modal-backdrop" data-close="releaseModal"></div>
+    <div class="modal-content modal-lg">
+      <div class="modal-header">
+        <div>
+          <h2 id="relModalTitle">Release 详情</h2>
+          <div id="relModalSub" class="muted"></div>
+        </div>
+        <button class="icon-btn" data-close="releaseModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-row">
+          <label>选择 Release 版本：</label>
+          <select id="relSelect"></select>
+          <a id="relExternalLink" href="#" target="_blank" class="btn btn-ghost btn-sm">在 GitHub 打开 ↗</a>
+        </div>
+        <div class="section-block">
+          <h4>可下载文件（勾选需要下载并覆盖到本地的文件）</h4>
+          <div id="relAssetList" class="asset-list"></div>
+        </div>
+        <div class="section-block">
+          <h4>更新日志 (Release Notes)</h4>
+          <div id="relChangelog" class="markdown-box"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close="releaseModal">关闭</button>
+        <button class="btn btn-success" id="btnConfirmDownload">下载并安全替换旧版</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: AI Compatibility Analysis -->
+  <div id="aiModal" class="modal hidden">
+    <div class="modal-backdrop" data-close="aiModal"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <h2 id="aiModalTitle">AI 适配分析报告</h2>
+          <div id="aiModalSub" class="muted"></div>
+        </div>
+        <button class="icon-btn" data-close="aiModal">✕</button>
+      </div>
+      <div class="modal-body" id="aiModalBody"></div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close="aiModal">关闭</button>
+        <button class="btn btn-ai" id="btnReanalyzeAI">重新 AI 分析</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Add / Edit Project -->
+  <div id="projectModal" class="modal hidden">
+    <div class="modal-backdrop" data-close="projectModal"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 id="projModalTitle">添加追踪项目</h2>
+        <button class="icon-btn" data-close="projectModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="projId" />
+        <div class="form-grid">
+          <div class="form-group full">
+            <label>来源链接（粘贴 GitHub / Modrinth / CurseForge URL 自动识别）</label>
+            <input type="text" id="projUrl" placeholder="https://github.com/owner/repo 或 https://modrinth.com/mod/... 或 https://www.curseforge.com/minecraft/..." />
+          </div>
+          <div class="form-group">
+            <label>显示名称</label>
+            <input type="text" id="projName" placeholder="例如：蒸汽重生" />
+          </div>
+          <div class="form-group">
+            <label>来源类型</label>
+            <select id="projSourceType">
+              <option value="github">GitHub</option>
+              <option value="modrinth">Modrinth</option>
+              <option value="curseforge">CurseForge</option>
+              <option value="manual">手动维护</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>GitHub Owner</label>
+            <input type="text" id="projOwner" placeholder="owner（仅 GitHub）" />
+          </div>
+          <div class="form-group">
+            <label>GitHub Repo</label>
+            <input type="text" id="projRepo" placeholder="repo（仅 GitHub）" />
+          </div>
+          <div class="form-group full">
+            <label>Modrinth Slug / CurseForge Slug 或数字 Mod ID（仅 Modrinth / CurseForge）</label>
+            <input type="text" id="projExternalId" placeholder="例如：zedtech-gtnh 或 sodium" />
+          </div>
+          <div class="form-group">
+            <label>分组状态</label>
+            <select id="projStatus">
+              <option value="installed">已安装</option>
+              <option value="waiting">等适配</option>
+              <option value="considering">考虑中</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>目标子目录</label>
+            <select id="projSubdir">
+              <option value="mods">mods</option>
+              <option value="resourcepacks">resourcepacks</option>
+              <option value="shaderpacks">shaderpacks</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>分类</label>
+            <select id="projCategory">
+              <option value="utility">辅助</option>
+              <option value="content">额外流程</option>
+              <option value="resourcepack">资源包</option>
+              <option value="shaderpack">光影</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>本地文件前缀（用于匹配旧版）</label>
+            <input type="text" id="projLocalPrefix" placeholder="例如：gtsr" />
+          </div>
+          <div class="form-group full">
+            <label>Asset 下载筛选正则（可选，例如 <code>gtnh2\.9</code>）</label>
+            <input type="text" id="projAssetRegex" placeholder="留空表示默认筛选主 jar" />
+          </div>
+          <div class="form-group full">
+            <label>本地多文件匹配正则（每行一条，用于单仓库含前置库如 gtneverreset + gtnrlib）</label>
+            <textarea id="projLocalPatterns" rows="2" placeholder="^gtneverreset&#10;^gtnrlib"></textarea>
+          </div>
+          <div class="form-group full checkboxes-inline">
+            <label><input type="checkbox" id="projPre" /> 包含 Pre-release (RC / Preview)</label>
+            <label><input type="checkbox" id="projMultiAsset" /> 单 Release 下载全部匹配文件</label>
+          </div>
+          <div class="form-group full">
+            <label>备注</label>
+            <input type="text" id="projNote" placeholder="例如：包含gtnrlib / 需Java21" />
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-danger hidden" id="btnDeleteProject" style="margin-right:auto;">删除项目</button>
+        <button class="btn btn-secondary" data-close="projectModal">取消</button>
+        <button class="btn btn-primary" id="btnSaveProject">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Sync to Game Instance -->
+  <div id="syncModal" class="modal hidden">
+    <div class="modal-backdrop" data-close="syncModal"></div>
+    <div class="modal-content modal-lg">
+      <div class="modal-header">
+        <div>
+          <h2>一键同步到 GTNH 游戏实例</h2>
+          <div class="muted">将私货仓库增量同步到目标实例目录，自动替换旧版私货而不影响官方模组</div>
+        </div>
+        <button class="icon-btn" data-close="syncModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group full">
+          <label>目标 GTNH 实例目录（指向包含 mods/ 的 .minecraft 目录）</label>
+          <div class="input-with-btn">
+            <input type="text" id="syncTargetDir" placeholder="例如：D:\Games\PrismLauncher\instances\GTNH 2.9.0\.minecraft" />
+            <button class="btn btn-primary" id="btnPreviewSync">预览同步差异</button>
+          </div>
+        </div>
+        <div class="checkboxes-inline" style="margin: 10px 0;">
+          <label><input type="checkbox" id="syncMods" checked /> mods/</label>
+          <label><input type="checkbox" id="syncResourcepacks" checked /> resourcepacks/</label>
+          <label><input type="checkbox" id="syncShaderpacks" checked /> shaderpacks/</label>
+          <label><input type="checkbox" id="syncServerutilities" checked /> serverutilities/</label>
+          <label><input type="checkbox" id="syncApplyPatches" checked /> 应用 .cfg 配置补丁</label>
+          <label><input type="checkbox" id="syncBackup" checked /> 覆盖前备份目标旧文件</label>
+        </div>
+        <div class="form-group full">
+          <label>自动禁用的官方模组文件名（每行一个，重命名为 .disabled）</label>
+          <textarea id="syncDisabledMods" rows="2" placeholder="darkerer-1.1.0.jar"></textarea>
+        </div>
+        <div id="syncPreviewBox" class="sync-preview hidden"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close="syncModal">关闭</button>
+        <button class="btn btn-success" id="btnExecuteSync" disabled>确认执行同步</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Settings -->
+  <div id="settingsModal" class="modal hidden">
+    <div class="modal-backdrop" data-close="settingsModal"></div>
+    <div class="modal-content modal-lg">
+      <div class="modal-header">
+        <h2>工具设置</h2>
+        <button class="icon-btn" data-close="settingsModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="settings-section">
+          <h3>基础与网络</h3>
+          <div class="form-grid">
+            <div class="form-group">
+              <label>私货根目录</label>
+              <input type="text" id="setGtnhRoot" />
+            </div>
+            <div class="form-group">
+              <label>目标 GTNH 版本</label>
+              <input type="text" id="setTargetVersion" placeholder="2.9.0" />
+            </div>
+            <div class="form-group full">
+              <label>mods说明.md 路径</label>
+              <input type="text" id="setDocPath" />
+            </div>
+            <div class="form-group full">
+              <label>GitHub Personal Access Token（强烈推荐，可避免 60次/小时 API 限流）</label>
+              <input type="password" id="setGithubToken" placeholder="ghp_xxxxxxxxxxxx 或 github_pat_xxxx" />
+            </div>
+            <div class="form-group full">
+              <label>CurseForge API Key（仅检查 CurseForge 项目时需要，Modrinth 无需 Key；可在 console.curseforge.com 免费获取）</label>
+              <input type="password" id="setCurseforgeKey" placeholder="$2a$10$..." />
+            </div>
+            <div class="form-group">
+              <label>自定义 HTTP 代理（可选）</label>
+              <input type="text" id="setProxyUrl" placeholder="http://127.0.0.1:7890" />
+            </div>
+            <div class="form-group" style="display:flex;align-items:flex-end;">
+              <label><input type="checkbox" id="setUseSystemProxy" /> 留空时自动使用 Windows 系统代理</label>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <h3>AI 适配分析（OpenAI 兼容接口）</h3>
+          <p class="muted" style="margin-bottom:10px;">
+            支持 OpenAI、DeepSeek、Gemini OpenAI 兼容端点、本地 Ollama 或任意中转站。AI 会结合仓库 Release 说明、文件名和最近 10 条 Commit 来判断对目标 GTNH 版本的适配状态。
+          </p>
+          <div class="form-grid">
+            <div class="form-group full">
+              <label>API Base URL</label>
+              <input type="text" id="setAiBase" placeholder="https://api.openai.com/v1 或 https://api.deepseek.com/v1" />
+            </div>
+            <div class="form-group">
+              <label>API Key</label>
+              <input type="password" id="setAiKey" placeholder="sk-..." />
+            </div>
+            <div class="form-group">
+              <label>模型名称</label>
+              <input type="text" id="setAiModel" placeholder="gpt-4o-mini / deepseek-chat / gemini-2.5-flash" />
+            </div>
+            <div class="form-group full">
+              <label>补充分析偏好（可选）</label>
+              <input type="text" id="setAiPrompt" placeholder="例如：我使用 Java 25 启动，请重点关注 Java 25 兼容性和 AE2 相关冲突" />
+            </div>
+            <div class="form-group">
+              <label>单次打包分析模组数（默认 5，减少请求次数防 429）</label>
+              <input type="text" id="setAiBatchSize" placeholder="5" />
+            </div>
+            <div class="form-group">
+              <label>批次请求间隔（秒，默认 1.2）</label>
+              <input type="text" id="setAiDelay" placeholder="1.2" />
+            </div>
+            <div class="form-group full checkboxes-inline" style="justify-content: space-between; align-items: center;">
+              <label><input type="checkbox" id="setAiUseProxy" /> AI 请求走代理（国内中转/DeepSeek 若遇 429 Request Blocked 建议取消勾选）</label>
+              <button class="btn btn-ai btn-sm" id="btnTestAI" type="button">测试 AI 接口连通性</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close="settingsModal">取消</button>
+        <button class="btn btn-primary" id="btnSaveSettings">保存设置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Add / Edit Config Patch -->
+  <div id="patchModal" class="modal hidden">
+    <div class="modal-backdrop" data-close="patchModal"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 id="patchModalTitle">新增配置补丁</h2>
+        <button class="icon-btn" data-close="patchModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="patchId" />
+        <div class="form-grid">
+          <div class="form-group full">
+            <label>补丁名称</label>
+            <input type="text" id="patchName" placeholder="例如：关闭 GregTech 污染" />
+          </div>
+          <div class="form-group full">
+            <label>目标配置文件相对路径（相对于游戏实例 .minecraft 目录）</label>
+            <input type="text" id="patchFilePath" placeholder="例如：config/GregTech/Pollution.cfg" />
+          </div>
+          <div class="form-group">
+            <label>配置段 Section（可选，嵌套段可用点分隔）</label>
+            <input type="text" id="patchSection" placeholder="例如：pollution 或 window" />
+          </div>
+          <div class="form-group">
+            <label>键名 Key（支持 B:xxx 或裸键名）</label>
+            <input type="text" id="patchKey" placeholder="例如：B:enablePollution" />
+          </div>
+          <div class="form-group full">
+            <label>目标值 Value</label>
+            <input type="text" id="patchValue" placeholder="例如：false / true / 100" />
+          </div>
+          <div class="form-group full">
+            <label>备注（可选）</label>
+            <input type="text" id="patchNote" placeholder="说明用途" />
+          </div>
+          <div class="form-group full checkboxes-inline">
+            <label><input type="checkbox" id="patchEnabled" checked /> 启用该补丁</label>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close="patchModal">取消</button>
+        <button class="btn btn-primary" id="btnSavePatch">保存补丁</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Uninstall Private Mods -->
+  <div id="uninstallModal" class="modal hidden">
+    <div class="modal-backdrop" data-close="uninstallModal"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2>卸载选中的私货</h2>
+        <button class="icon-btn" data-close="uninstallModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted" style="margin-bottom:10px;">所有被卸载的文件都会自动移入备份目录，不会直接物理删除，随时可从「备份管理」恢复。</p>
+        <div id="uninstallTargetList" class="asset-list" style="margin-bottom:14px;"></div>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <label><input type="checkbox" id="uninstRemoveLocal" checked /> 将私货仓库中的本地文件移入 <code>_backup/</code></label>
+          <label><input type="checkbox" id="uninstRemoveGame" checked /> 同时从目标游戏实例目录移走对应文件（移入目标 <code>_private_sync_backup/</code>）</label>
+          <label><input type="checkbox" id="uninstRemoveList" /> 同时从追踪清单中彻底移除（不勾选则保留记录并标记为「考虑中」）</label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close="uninstallModal">取消</button>
+        <button class="btn btn-danger" id="btnConfirmUninstall">确认卸载</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
