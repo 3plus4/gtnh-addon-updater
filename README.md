@@ -1,0 +1,1 @@
+# gtnh-addon-updater
